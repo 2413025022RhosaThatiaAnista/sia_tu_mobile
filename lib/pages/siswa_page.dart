@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -37,6 +38,7 @@ class _SiswaPageState extends State<SiswaPage> {
   // ============================================================
 
   bool isLoading = true;
+  bool isImporting = false;
   String? loadError;
 
   @override
@@ -161,50 +163,263 @@ class _SiswaPageState extends State<SiswaPage> {
   // FILE PICKER
   // ============================================================
 
+  Future<Uint8List?> _readPickedFile(PlatformFile file) async {
+    // file_picker 13.1.0 menggunakan readStream untuk membaca isi file.
+    final stream = file.readStream;
+
+    if (stream == null) {
+      throw Exception(
+        'File tidak dapat dibaca. Silakan pilih file kembali.',
+      );
+    }
+
+    final builder = BytesBuilder(copy: false);
+
+    await for (final chunk in stream) {
+      builder.add(chunk);
+    }
+
+    return builder.takeBytes();
+  }
+
   Future<Uint8List?> _pickFile({
     bool imageOnly = false,
   }) async {
     try {
-      final List<PlatformFile> files =
-          await FilePicker.pickFiles(
-        type: imageOnly
-            ? FileType.image
-            : FileType.custom,
+      final List<PlatformFile> files = await FilePicker.pickFiles(
+        type: imageOnly ? FileType.image : FileType.custom,
         allowedExtensions: imageOnly
             ? null
-            : [
-                'pdf',
-                'jpg',
-                'jpeg',
-                'png',
-              ],
+            : ['pdf', 'jpg', 'jpeg', 'png'],
       );
 
       if (files.isEmpty) {
         return null;
       }
 
-      final PlatformFile file = files.first;
-
-      final Uint8List bytes =
-          await file.xFile.readAsBytes();
-
-      return bytes;
+      return await _readPickedFile(files.first);
     } catch (e) {
-      if (!mounted) {
-        return null;
-      }
+      if (!mounted) return null;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Gagal memilih file: $e',
-          ),
+          content: Text('Gagal memilih file: $e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
 
       return null;
+    }
+  }
+
+  // ============================================================
+  // IMPORT DATA SISWA DARI EXCEL
+  // ============================================================
+
+  String _excelCellText(dynamic cell) {
+    final value = cell?.value;
+
+    if (value == null) return '';
+
+    if (value is DateTime) {
+      final date = value.toLocal();
+      return '${date.year.toString().padLeft(4, '0')}-'
+          '${date.month.toString().padLeft(2, '0')}-'
+          '${date.day.toString().padLeft(2, '0')}';
+    }
+
+    // Excel kadang menyimpan tanggal sebagai angka serial.
+    if (value is num && value > 20000 && value < 80000) {
+      final date = DateTime.fromMillisecondsSinceEpoch(
+        ((value - 25569) * 86400000).round(),
+        isUtc: true,
+      );
+      return '${date.year.toString().padLeft(4, '0')}-'
+          '${date.month.toString().padLeft(2, '0')}-'
+          '${date.day.toString().padLeft(2, '0')}';
+    }
+
+    return value.toString().trim();
+  }
+
+  Future<void> _importExcelSiswa() async {
+    if (isImporting) return;
+
+    try {
+      final List<PlatformFile> picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+      );
+
+      if (picked.isEmpty) return;
+
+      final Uint8List bytes = await _readPickedFile(picked.first);
+
+      if (bytes.isEmpty) {
+        throw Exception('File Excel kosong atau tidak dapat dibaca.');
+      }
+
+      final workbook = Excel.decodeBytes(bytes);
+
+      if (workbook.tables.isEmpty) {
+        throw Exception('File Excel tidak memiliki sheet.');
+      }
+
+      final sheet = workbook.tables['Data Siswa'] ??
+          workbook.tables.values.first;
+
+      if (sheet.rows.isEmpty) {
+        throw Exception('Sheet Excel masih kosong.');
+      }
+
+      const expectedHeaders = [
+        'nama',
+        'nis',
+        'nisn',
+        'kelas',
+        'jk',
+        'tempatLahir',
+        'tanggalLahir',
+        'agama',
+        'alamat',
+        'namaOrtu',
+        'noHp',
+        'status',
+      ];
+
+      final headers = sheet.rows.first
+          .map((cell) => _excelCellText(cell).toLowerCase())
+          .toList();
+
+      final validHeader = headers.length >= expectedHeaders.length &&
+          List.generate(
+            expectedHeaders.length,
+            (index) =>
+                headers[index] == expectedHeaders[index].toLowerCase(),
+          ).every((match) => match);
+
+      if (!validHeader) {
+        throw Exception(
+          'Judul kolom tidak sesuai template. Gunakan file Template Import Data Siswa.',
+        );
+      }
+
+      final List<Map<String, dynamic>> dataSiswa = [];
+
+      for (int i = 1; i < sheet.rows.length; i++) {
+        final row = sheet.rows[i];
+
+        final values = List.generate(
+          expectedHeaders.length,
+          (index) => index < row.length ? _excelCellText(row[index]) : '',
+        );
+
+        if (values.every((value) => value.trim().isEmpty)) {
+          continue;
+        }
+
+        if (values[0].trim().isEmpty) {
+          throw Exception(
+            'Nama siswa pada baris Excel ${i + 1} belum diisi.',
+          );
+        }
+
+        dataSiswa.add({
+          'nama': values[0],
+          'nis': values[1],
+          'nisn': values[2],
+          'kelas': values[3],
+          'jk': values[4],
+          'tempatLahir': values[5],
+          'tanggalLahir': values[6],
+          'agama': values[7],
+          'alamat': values[8],
+          'namaOrtu': values[9],
+          'noHp': values[10],
+          'status': values[11].isEmpty ? 'Aktif' : values[11],
+        });
+      }
+
+      if (dataSiswa.isEmpty) {
+        throw Exception('Tidak ada baris data siswa yang ditemukan.');
+      }
+
+      if (!mounted) return;
+
+      final konfirmasi = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Konfirmasi Import'),
+          content: Text(
+            'Ada ${dataSiswa.length} data siswa yang akan dimasukkan ke database. Lanjutkan?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      );
+
+      if (konfirmasi != true || !mounted) return;
+
+      setState(() => isImporting = true);
+
+      final response = await http.post(
+        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'aksi': 'import',
+          'data': dataSiswa,
+        }),
+      );
+
+      final dynamic result = jsonDecode(response.body);
+
+      if (response.statusCode != 200 ||
+          result is! Map ||
+          result['status'] != true) {
+        final detail = result is Map ? result['gagal'] : null;
+        final pesan = result is Map
+            ? (result['pesan'] ?? 'Import data siswa gagal.')
+            : 'Respons server tidak valid.';
+
+        throw Exception(
+          detail is List ? '$pesan\n${detail.join('\n')}' : pesan,
+        );
+      }
+
+      await _loadSiswa();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Berhasil mengimport ${result['berhasil'] ?? dataSiswa.length} data siswa.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Import gagal: $e'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isImporting = false);
+      }
     }
   }
 
@@ -1032,24 +1247,47 @@ class _SiswaPageState extends State<SiswaPage> {
           crossAxisAlignment:
               CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 10,
+              spacing: 12,
               children: [
-                const Expanded(
-                  child: Text(
-                    'Daftar Siswa',
-                    style: TextStyle(
-                      color: navy,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+                const Text(
+                  'Daftar Siswa',
+                  style: TextStyle(
+                    color: navy,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                Text(
-                  '${filteredSiswa.length} siswa',
-                  style: const TextStyle(
-                    color: textGrey,
-                    fontSize: 12,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: isImporting ? null : _importExcelSiswa,
+                      icon: isImporting
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.file_upload_outlined, size: 18),
+                      label: Text(isImporting ? 'Mengimport...' : 'Import Excel'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: blue,
+                        side: const BorderSide(color: blue),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${filteredSiswa.length} siswa',
+                      style: const TextStyle(
+                        color: textGrey,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

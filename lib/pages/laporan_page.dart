@@ -1,8 +1,9 @@
 
 import 'dart:convert';
-import 'dart:html' as html;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'login_page.dart';
 import 'dashboard_page.dart';
@@ -33,8 +34,7 @@ class _LaporanPageState extends State<LaporanPage> {
   String _jenisLaporan = 'Semua';
   String _statusFilter = 'Semua';
 
-  // Data contoh untuk tampilan laporan.
-  // Ganti dengan data sebenarnya dari modul surat project kamu.
+  // Data sementara. Belum diambil dari database.
   final List<Map<String, String>> _dataLaporan = [
     {
       'jenis': 'Surat Masuk',
@@ -96,18 +96,44 @@ class _LaporanPageState extends State<LaporanPage> {
       .where((e) => e['jenis'] == 'Surat Keluar')
       .length;
 
-  // Mengunduh data yang sedang tampil setelah pencarian dan filter.
-  // Catatan: fitur ini berlaku untuk Flutter Web (Chrome).
-  void _downloadCsv() {
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _bukaHalaman(Widget halaman) {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => halaman),
+    );
+  }
+
+  void _belumTersedia(String nama) {
+    Navigator.popUntil(context, (route) => route.isFirst);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Halaman $nama belum dihubungkan.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _logout() {
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
+    );
+  }
+
+  // EKSPOR CSV UNTUK ANDROID DAN FLUTTER
+  Future<void> _downloadCsv() async {
     final data = _filteredData;
 
     if (data.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ada data laporan untuk diunduh.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showMessage('Tidak ada data laporan untuk dibagikan.');
       return;
     }
 
@@ -141,69 +167,52 @@ class _LaporanPageState extends State<LaporanPage> {
         .map((row) => row.map(escapeCsv).join(','))
         .join('\r\n');
 
-    // BOM agar karakter bahasa Indonesia terbaca dengan baik di Excel.
-    final bytes = utf8.encode('\uFEFF$csv');
-    final blob = html.Blob([bytes], 'text/csv;charset=utf-8');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-
-    html.AnchorElement(href: url)
-      ..setAttribute('download', 'laporan_surat.csv')
-      ..style.display = 'none'
-      ..click();
-
-    html.Url.revokeObjectUrl(url);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('File laporan berhasil diunduh.'),
-        behavior: SnackBarBehavior.floating,
-      ),
+    final bytes = Uint8List.fromList(
+      utf8.encode('\uFEFF$csv'),
     );
+
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          title: 'Laporan Surat',
+          text: 'File laporan administrasi sekolah',
+          files: [
+            XFile.fromData(
+              bytes,
+              mimeType: 'text/csv',
+            ),
+          ],
+          fileNameOverrides: ['laporan_surat.csv'],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Gagal membuat laporan: $e');
+    }
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _bukaHalaman(Widget halaman) {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => halaman),
-    );
-  }
-
-  void _belumTersedia(String nama) {
-    Navigator.popUntil(context, (route) => route.isFirst);
-
+  void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Halaman $nama belum dihubungkan.'),
+        content: Text(message),
         behavior: SnackBarBehavior.floating,
       ),
-    );
-  }
-
-  void _logout() {
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const LoginPage()),
-      (route) => false,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: background,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < 900) {
-            return _buildMobileLayout();
-          }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final mobile = constraints.maxWidth < 900;
 
-          return Column(
+        if (mobile) {
+          return _buildMobileLayout();
+        }
+
+        return Scaffold(
+          backgroundColor: background,
+          body: Column(
             children: [
               _buildTopHeader(),
               Expanded(
@@ -216,16 +225,13 @@ class _LaporanPageState extends State<LaporanPage> {
                 ),
               ),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
-  // =========================================================
   // HEADER DESKTOP
-  // =========================================================
-
   Widget _buildTopHeader() {
     return Container(
       height: 112,
@@ -317,13 +323,10 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
   // SIDEBAR DESKTOP
-  // =========================================================
-
   Widget _buildSidebar() {
     return Container(
-      width: 340,
+      width: 270,
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(15, 22, 15, 15),
       child: Column(
@@ -392,18 +395,18 @@ class _LaporanPageState extends State<LaporanPage> {
           ),
           child: Row(
             children: [
-              const SizedBox(width: 23),
+              const SizedBox(width: 20),
               Icon(
                 icon,
                 size: 25,
                 color: active ? Colors.white : const Color(0xFF50627A),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 16),
               Text(
                 title,
                 style: TextStyle(
                   color: active ? Colors.white : navy,
-                  fontSize: 17,
+                  fontSize: 16,
                   fontWeight:
                       active ? FontWeight.bold : FontWeight.w500,
                 ),
@@ -435,10 +438,7 @@ class _LaporanPageState extends State<LaporanPage> {
               SizedBox(width: 20),
               Text(
                 'Logout',
-                style: TextStyle(
-                  color: red,
-                  fontSize: 17,
-                ),
+                style: TextStyle(color: red, fontSize: 17),
               ),
             ],
           ),
@@ -447,10 +447,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
   // LAYOUT MOBILE
-  // =========================================================
-
   Widget _buildMobileLayout() {
     return Scaffold(
       backgroundColor: background,
@@ -564,14 +561,11 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
   // KONTEN LAPORAN
-  // =========================================================
-
   Widget _buildContent() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final bool mobile = constraints.maxWidth < 700;
+        final mobile = constraints.maxWidth < 700;
 
         return SingleChildScrollView(
           padding: EdgeInsets.all(mobile ? 16 : 30),
@@ -619,10 +613,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
   // KARTU RINGKASAN
-  // =========================================================
-
   Widget _buildSummaryCards(bool mobile) {
     final cards = [
       _SummaryItem(
@@ -739,10 +730,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
-  // PANEL DATA LAPORAN
-  // =========================================================
-
+  // PANEL LAPORAN
   Widget _buildReportPanel(bool mobile) {
     return Container(
       width: double.infinity,
@@ -823,9 +811,8 @@ class _LaporanPageState extends State<LaporanPage> {
             _buildDesktopTable(),
           const SizedBox(height: 14),
           const Text(
-            '* Data pada halaman ini merupakan data contoh. '
-            'Hubungkan dengan sumber data modul surat untuk '
-            'menampilkan laporan yang sebenarnya.',
+            '* Data pada halaman ini masih berupa data contoh, '
+            'belum terhubung ke database.',
             style: TextStyle(
               color: textGrey,
               fontSize: 11,
@@ -837,6 +824,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
+  // FILTER DAN PENCARIAN
   Widget _buildFilters(bool mobile) {
     final search = TextField(
       controller: _searchController,
@@ -874,7 +862,9 @@ class _LaporanPageState extends State<LaporanPage> {
       label: 'Jenis Surat',
       options: const ['Semua', 'Surat Masuk', 'Surat Keluar'],
       onChanged: (value) {
-        setState(() => _jenisLaporan = value!);
+        if (value != null) {
+          setState(() => _jenisLaporan = value);
+        }
       },
     );
 
@@ -889,7 +879,9 @@ class _LaporanPageState extends State<LaporanPage> {
         'Disiapkan',
       ],
       onChanged: (value) {
-        setState(() => _statusFilter = value!);
+        if (value != null) {
+          setState(() => _statusFilter = value);
+        }
       },
     );
 
@@ -923,7 +915,7 @@ class _LaporanPageState extends State<LaporanPage> {
     required ValueChanged<String?> onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(
         labelText: label,
@@ -959,10 +951,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
   // TABEL DESKTOP
-  // =========================================================
-
   Widget _buildDesktopTable() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -983,50 +972,44 @@ class _LaporanPageState extends State<LaporanPage> {
           DataColumn(label: Text('Asal / Tujuan')),
           DataColumn(label: Text('Status')),
         ],
-        rows: List.generate(
-          _filteredData.length,
-          (index) {
-            final data = _filteredData[index];
+        rows: List.generate(_filteredData.length, (index) {
+          final data = _filteredData[index];
 
-            return DataRow(
-              cells: [
-                DataCell(Text('${index + 1}')),
-                DataCell(
-                  SizedBox(
-                    width: 100,
-                    child: Text(
-                      data['jenis']!,
-                      style: const TextStyle(fontSize: 12),
-                    ),
+          return DataRow(
+            cells: [
+              DataCell(Text('${index + 1}')),
+              DataCell(
+                SizedBox(
+                  width: 100,
+                  child: Text(
+                    data['jenis'] ?? '',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
-                DataCell(Text(data['nomor']!)),
-                DataCell(Text(data['tanggal']!)),
-                DataCell(
-                  SizedBox(
-                    width: 140,
-                    child: Text(data['perihal']!),
-                  ),
+              ),
+              DataCell(Text(data['nomor'] ?? '')),
+              DataCell(Text(data['tanggal'] ?? '')),
+              DataCell(
+                SizedBox(
+                  width: 140,
+                  child: Text(data['perihal'] ?? ''),
                 ),
-                DataCell(
-                  SizedBox(
-                    width: 150,
-                    child: Text(data['asalTujuan']!),
-                  ),
+              ),
+              DataCell(
+                SizedBox(
+                  width: 150,
+                  child: Text(data['asalTujuan'] ?? ''),
                 ),
-                DataCell(_buildStatusBadge(data['status']!)),
-              ],
-            );
-          },
-        ),
+              ),
+              DataCell(_buildStatusBadge(data['status'] ?? '')),
+            ],
+          );
+        }),
       ),
     );
   }
 
-  // =========================================================
   // KARTU MOBILE
-  // =========================================================
-
   Widget _buildReportCard(Map<String, String> data) {
     return Container(
       width: double.infinity,
@@ -1044,7 +1027,7 @@ class _LaporanPageState extends State<LaporanPage> {
             children: [
               Expanded(
                 child: Text(
-                  data['jenis']!,
+                  data['jenis'] ?? '',
                   style: const TextStyle(
                     color: navy,
                     fontSize: 14,
@@ -1052,14 +1035,14 @@ class _LaporanPageState extends State<LaporanPage> {
                   ),
                 ),
               ),
-              _buildStatusBadge(data['status']!),
+              _buildStatusBadge(data['status'] ?? ''),
             ],
           ),
           const Divider(height: 22),
-          _detailRow('Nomor Surat', data['nomor']!),
-          _detailRow('Tanggal', data['tanggal']!),
-          _detailRow('Perihal', data['perihal']!),
-          _detailRow('Asal / Tujuan', data['asalTujuan']!),
+          _detailRow('Nomor Surat', data['nomor'] ?? ''),
+          _detailRow('Tanggal', data['tanggal'] ?? ''),
+          _detailRow('Perihal', data['perihal'] ?? ''),
+          _detailRow('Asal / Tujuan', data['asalTujuan'] ?? ''),
         ],
       ),
     );
@@ -1097,10 +1080,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
-  // =========================================================
-  // STATUS DAN EMPTY STATE
-  // =========================================================
-
+  // STATUS
   Widget _buildStatusBadge(String status) {
     Color color;
 
@@ -1141,6 +1121,7 @@ class _LaporanPageState extends State<LaporanPage> {
     );
   }
 
+  // DATA KOSONG
   Widget _buildEmptyState() {
     return Container(
       width: double.infinity,

@@ -116,6 +116,60 @@ class _SiswaPageState extends State<SiswaPage> {
     }
   }
 
+  Future<bool> _updateSiswaToDatabase(Map<String, dynamic> data) async {
+    try {
+      final payload = Map<String, dynamic>.from(data)
+        ..remove('foto')
+        ..remove('kk')
+        ..remove('akta')
+        ..remove('kartu')
+        ..remove('ijazah')
+        ..remove('lainnya');
+      payload['aksi'] = 'update';
+      final response = await http.post(
+        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+      final dynamic result = jsonDecode(response.body);
+      if (response.statusCode == 200 && result is Map && result['status'] == true) {
+        await _loadSiswa();
+        return true;
+      }
+      throw Exception(result is Map ? result['pesan'] ?? 'Gagal memperbarui data' : 'Respons server tidak valid');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memperbarui data: $e')),
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<bool> _deleteSiswaFromDatabase(dynamic id) async {
+    try {
+      final response = await http.post(
+        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'aksi': 'delete', 'id': id}),
+      );
+      final dynamic result = jsonDecode(response.body);
+      if (response.statusCode == 200 && result is Map && result['status'] == true) {
+        await _loadSiswa();
+        return true;
+      }
+      throw Exception(result is Map ? result['pesan'] ?? 'Gagal menghapus data' : 'Respons server tidak valid');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menghapus data: $e')),
+        );
+      }
+      return false;
+    }
+  }
+
   final List<Map<String, dynamic>> siswaList = [];
 
   String searchText = '';
@@ -163,51 +217,26 @@ class _SiswaPageState extends State<SiswaPage> {
   // FILE PICKER
   // ============================================================
 
-  Future<Uint8List?> _readPickedFile(PlatformFile file) async {
-    // file_picker 13.1.0 menggunakan readStream untuk membaca isi file.
-    final stream = file.readStream;
-
-    if (stream == null) {
-      throw Exception(
-        'File tidak dapat dibaca. Silakan pilih file kembali.',
-      );
-    }
-
-    final builder = BytesBuilder(copy: false);
-
-    await for (final chunk in stream) {
-      builder.add(chunk);
-    }
-
-    return builder.takeBytes();
+  Future<Uint8List> _readPickedFile(PlatformFile file) async {
+    return await file.readAsBytes();
   }
 
-  Future<Uint8List?> _pickFile({
-    bool imageOnly = false,
-  }) async {
+  Future<Uint8List?> _pickFile({bool imageOnly = false}) async {
     try {
       final List<PlatformFile> files = await FilePicker.pickFiles(
         type: imageOnly ? FileType.image : FileType.custom,
-        allowedExtensions: imageOnly
-            ? null
-            : ['pdf', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: imageOnly ? null : ['pdf', 'jpg', 'jpeg', 'png'],
       );
-
-      if (files.isEmpty) {
-        return null;
-      }
-
+      if (files.isEmpty) return null;
       return await _readPickedFile(files.first);
     } catch (e) {
       if (!mounted) return null;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Gagal memilih file: $e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
-
       return null;
     }
   }
@@ -2289,10 +2318,9 @@ class _SiswaPageState extends State<SiswaPage> {
                       final berhasil = await _saveSiswaToDatabase(data);
                       if (!berhasil) return;
                     } else {
-                      setState(() {
-                        final index = siswaList.indexOf(siswa);
-                        if (index >= 0) siswaList[index] = data;
-                      });
+                      data['id'] = siswa['id'];
+                      final berhasil = await _updateSiswaToDatabase(data);
+                      if (!berhasil) return;
                     }
 
                     if (!mounted) return;
@@ -2782,22 +2810,15 @@ class _SiswaPageState extends State<SiswaPage> {
               ),
             ),
             ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  siswaList.remove(siswa);
-                });
-
-                Navigator.pop(context);
-
-                ScaffoldMessenger.of(
-                  this.context,
-                ).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Data siswa berhasil dihapus.',
-                    ),
-                  ),
-                );
+              onPressed: () async {
+                final berhasil = await _deleteSiswaFromDatabase(siswa['id']);
+                if (!context.mounted) return;
+                if (berhasil) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(content: Text('Data siswa berhasil dihapus.')),
+                  );
+                }
               },
               style:
                   ElevatedButton.styleFrom(

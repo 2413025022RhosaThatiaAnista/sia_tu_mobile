@@ -1,10 +1,11 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../api_config.dart';
 
 import 'dashboard_page.dart';
 import 'login_page.dart';
@@ -49,7 +50,7 @@ class _SiswaPageState extends State<SiswaPage> {
 
   Future<void> _loadSiswa() async {
     try {
-      final response = await http.get(Uri.parse('http://localhost/sia_tu_api/siswa.php'));
+      final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/siswa.php'));
       if (response.statusCode != 200) {
         throw Exception('Server memberikan status ${response.statusCode}');
       }
@@ -96,7 +97,7 @@ class _SiswaPageState extends State<SiswaPage> {
       payload.remove('ijazah');
       payload.remove('lainnya');
       final response = await http.post(
-        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        Uri.parse('${ApiConfig.baseUrl}/siswa.php'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       );
@@ -127,7 +128,7 @@ class _SiswaPageState extends State<SiswaPage> {
         ..remove('lainnya');
       payload['aksi'] = 'update';
       final response = await http.post(
-        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        Uri.parse('${ApiConfig.baseUrl}/siswa.php'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       );
@@ -150,7 +151,7 @@ class _SiswaPageState extends State<SiswaPage> {
   Future<bool> _deleteSiswaFromDatabase(dynamic id) async {
     try {
       final response = await http.post(
-        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        Uri.parse('${ApiConfig.baseUrl}/siswa.php'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'aksi': 'delete', 'id': id}),
       );
@@ -400,7 +401,7 @@ class _SiswaPageState extends State<SiswaPage> {
       setState(() => isImporting = true);
 
       final response = await http.post(
-        Uri.parse('http://localhost/sia_tu_api/siswa.php'),
+        Uri.parse('${ApiConfig.baseUrl}/siswa.php'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'aksi': 'import',
@@ -1569,7 +1570,7 @@ class _SiswaPageState extends State<SiswaPage> {
                         ),
                       ),
                       Text(
-                        '${siswa['kelas']} • ${siswa['jk']}',
+                        '${siswa['kelas']} â€¢ ${siswa['jk']}',
                         style:
                             const TextStyle(
                           color: textGrey,
@@ -2853,3 +2854,7 @@ class _SiswaPageState extends State<SiswaPage> {
     );
   }
 }
+
+
+
+

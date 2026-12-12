@@ -645,3 +645,4 @@ class _AcademicEvent {
   final String description;
   final DateTime date;
 }
+

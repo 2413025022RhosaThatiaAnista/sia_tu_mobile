@@ -1,9 +1,10 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../api_config.dart';
 
 import 'dashboard_page.dart';
 import 'login_page.dart';
@@ -47,7 +48,7 @@ class _GuruPageState extends State<GuruPage> {
 
   Future<void> _loadGuru() async {
     try {
-      final response = await http.get(Uri.parse('http://localhost/sia_tu_api/guru.php'));
+      final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/guru.php'));
       if (response.statusCode != 200) {
         throw Exception('Server memberikan status ${response.statusCode}');
       }
@@ -96,7 +97,7 @@ class _GuruPageState extends State<GuruPage> {
       payload.remove('pembagianTugas');
       payload.remove('lainnya');
       final response = await http.post(
-        Uri.parse('http://localhost/sia_tu_api/guru.php'),
+        Uri.parse('${ApiConfig.baseUrl}/guru.php'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       );
@@ -1307,7 +1308,7 @@ class _GuruPageState extends State<GuruPage> {
                       ),
 
                       Text(
-                        '${guru['mapel']} • ${guru['jk']}',
+                        '${guru['mapel']} â€¢ ${guru['jk']}',
                         maxLines: 1,
                         overflow:
                             TextOverflow.ellipsis,
@@ -2506,3 +2507,5 @@ class _GuruPageState extends State<GuruPage> {
     );
   }
 }
+
+

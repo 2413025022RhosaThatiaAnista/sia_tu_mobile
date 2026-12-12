@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'dashboard_page.dart';
 
-const String baseUrl = 'http://localhost/sia_tu_api';
+const String baseUrl = 'http://10.0.2.2/sia_tu_api';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});

@@ -1,8 +1,9 @@
-
+﻿
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../api_config.dart';
 
 import 'login_page.dart';
 import 'siswa_page.dart';
@@ -25,7 +26,7 @@ class _DashboardPageState extends State<DashboardPage> {
   static const Color textDark = Color(0xFF34445B);
   static const Color textGrey = Color(0xFF71839D);
 
-  static const String baseUrl = 'http://localhost/sia_tu_api';
+  static String get baseUrl => ApiConfig.baseUrl;
 
   int totalSiswa = 0;
   int totalGuru = 0;
@@ -1428,3 +1429,6 @@ class _CalendarSectionState extends State<CalendarSection> {
     );
   }
 }
+
+
+

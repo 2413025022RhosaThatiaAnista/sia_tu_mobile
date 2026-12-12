@@ -1,7 +1,8 @@
-
+﻿
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../api_config.dart';
 
 import 'dashboard_page.dart';
 import 'guru_page.dart';
@@ -27,7 +28,7 @@ class _SuratMasukPageState extends State<SuratMasukPage> {
   static const Color orange = Color(0xFFF4A340);
 
   final String _apiUrl =
-      'http://localhost/sia_tu_api/surat_masuk.php';
+      '${ApiConfig.baseUrl}/surat_masuk.php';
 
   List<Map<String, String>> _suratMasuk = [];
 
@@ -1750,3 +1751,5 @@ class _SuratMasukPageState extends State<SuratMasukPage> {
     );
   }
 }
+
+

@@ -1170,3 +1170,4 @@ class _SummaryItem {
     required this.color,
   });
 }
+
